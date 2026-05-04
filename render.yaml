@@ -1,0 +1,87 @@
+# Render Configuration for ViralClipAI
+# Deploy everything together on Render.com (Free tier available)
+
+services:
+  # PostgreSQL Database (Free tier)
+  - type: pserv
+    name: viralclipai-db
+    runtime: docker
+    env: docker
+    dockerfilePath: ./database/Dockerfile
+    envVars:
+      - key: POSTGRES_USER
+        value: viralclipai
+      - key: POSTGRES_PASSWORD
+        generateValue: true
+      - key: POSTGRES_DB
+        value: viralclipai
+    disk:
+      name: data
+      mountPath: /var/lib/postgresql/data
+      sizeGB: 1
+
+  # Main Application (Backend + Frontend)
+  - type: web
+    name: viralclipai-app
+    runtime: docker
+    env: docker
+    dockerfilePath: ./Dockerfile
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: viralclipai-db
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false  # Set manually in dashboard
+      - key: UPLOAD_POST_API_KEY
+        sync: false
+      - key: PEXELS_API_KEY
+        sync: false
+      - key: ELEVENLABS_API_KEY
+        sync: false
+      - key: FAL_KEY
+        sync: false
+      - key: ENVIRONMENT
+        value: production
+      - key: MAX_FILE_SIZE_MB
+        value: 500
+      - key: MAX_CONCURRENT_JOBS
+        value: 2
+    healthCheckPath: /api/health
+    buildFilter:
+      paths:
+        - viralclipai/**
+        - dashboard/**
+        - Dockerfile
+    disk:
+      name: uploads
+      mountPath: /app/uploads
+      sizeGB: 2
+
+  # Background Worker (for video processing)
+  - type: worker
+    name: viralclipai-worker
+    runtime: docker
+    env: docker
+    dockerfilePath: ./Dockerfile.worker
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: viralclipai-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: pserv
+          name: viralclipai-redis
+          property: connectionString
+    disk:
+      name: temp
+      mountPath: /tmp
+      sizeGB: 5
+
+  # Redis (for job queue)
+  - type: pserv
+    name: viralclipai-redis
+    runtime: docker
+    env: docker
+    image: redis:7-alpine
